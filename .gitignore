@@ -1,0 +1,41 @@
+# 环境变量（含 API Key）
+.env
+
+# Python 虚拟环境
+.venv/
+venv/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# macOS 系统文件
+.DS_Store
+
+# SDK 和依赖（部署时用 pip 安装）
+deepagents/
+
+# 数据库文件（含对话状态）
+agent_memory/checkpoints.db*
+agent_memory/*.db-shm
+agent_memory/*.db-wal
+test.db
+*.db
+
+# Agent 记忆（含用户隐私信息）
+agent_memory/AGENTS.md
+
+# 自定义技能
+agent_skills/
+
+# 压缩包和临时文件
+*.zip
+/tmp/
+tmp/
+
+# WorkBuddy 配置
+.workbuddy/
+
+# 日志
+*.log

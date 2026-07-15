@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deep Agents Chat</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:          #fafafa;
+    --bg-sidebar:  #ffffff;
+    --surface:     #ffffff;
+    --surface-hov: #f5f5f7;
+    --code-bg:     #f5f5f7;
+    --border:      #ececf0;
+    --text:        #1a1a1c;
+    --text-dim:    #4a4a52;
+    --text-muted:  #9a9aa3;
+    --accent:      #6c5ce7;
+    --accent-soft: rgba(108, 92, 231, 0.07);
+    --accent-hover:#5a4bd1;
+    --green:       #2ecc71;
+    --red:         #ff3b30;
+    --user-bubble: #6c5ce7;
+    --ai-bubble:   #f0f0f3;
+    --radius:      14px;
+    --radius-sm:   8px;
+    --sidebar-w:   260px;
+    --font:        -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Inter", Roboto, sans-serif;
+    --font-mono:   "SF Mono", "JetBrains Mono", "Fira Code", monospace;
+  }
+
+  /* ---- Dark theme ---- */
+  body.dark {
+    --bg:          #1a1a1e;
+    --bg-sidebar:  #161618;
+    --surface:     #232328;
+    --surface-hov: #2a2a30;
+    --code-bg:     #2a2a30;
+    --border:      #34343c;
+    --text:        #e4e4e7;
+    --text-dim:    #a0a0a8;
+    --text-muted:  #6c6c75;
+    --accent:      #7c6ef0;
+    --accent-soft: rgba(124, 110, 240, 0.12);
+    --accent-hover:#6c5ce7;
+    --green:       #34c759;
+    --red:         #ff453a;
+    --user-bubble: #6c5ce7;
+    --ai-bubble:   #2a2a30;
+  }
+  body.dark .msg-bubble pre { background: #141418; border-color: #2a2a30; }
+  body.dark .msg-bubble pre code { color: #c8c8d0; }
+  body.dark .msg-bubble .table-wrap { border-color: #34343c; }
+  body.dark .msg-bubble thead { background: #1f1f24; }
+  body.dark .msg-bubble th { border-bottom-color: #34343c; }
+  body.dark .msg-bubble td { border-bottom-color: #2a2a30; }
+  body.dark .msg-bubble tbody tr:nth-child(even) { background: rgba(255,255,255,0.025); }
+  body.dark .msg-bubble tbody tr:hover { background: rgba(124,110,240,0.08); }
+  body.dark .msg-bubble code { background: rgba(124,110,240,0.15); }
+  body.dark .msg-bubble blockquote { background: rgba(124,110,240,0.06); }
+
+  html, body {
+    height: 100%;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.6;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .app { display: flex; height: 100vh; }
+
+  /* ===== Sidebar ===== */
+  .sidebar {
+    width: var(--sidebar-w);
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    transition: width .25s ease, min-width .25s ease, border .25s ease;
+    overflow: hidden;
+  }
+  .sidebar.collapsed { width: 0; min-width: 0; border-right: none; }
+
+  .sidebar-header {
+    padding: 16px 14px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sidebar-header .logo {
+    width: 30px; height: 30px;
+    background: linear-gradient(135deg, #6c5ce7, #a366ff);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 700; color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(108,92,231,0.25);
+  }
+  .sidebar-header h1 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+
+  .sidebar-body { flex: 1; overflow-y: auto; padding: 6px; }
+  .sidebar-body::-webkit-scrollbar { width: 3px; }
+  .sidebar-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .conv-item {
+    padding: 9px 10px; border-radius: 7px; cursor: pointer;
+    font-size: 13px; color: var(--text);
+    transition: all .12s; display: flex; align-items: center; gap: 7px; margin-bottom: 1px;
+  }
+  .conv-item:hover { background: var(--surface-hov); color: var(--text); }
+  .conv-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .conv-item .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conv-item .del-btn {
+    opacity: 0; background: none; border: none; color: var(--text-muted);
+    cursor: pointer; font-size: 12px; padding: 2px; border-radius: 4px; transition: all .12s;
+  }
+  .conv-item:hover .del-btn { opacity: .5; }
+  .conv-item .del-btn:hover { opacity: 1; color: var(--red); }
+
+  /* ---- Sidebar footer (user + theme) ---- */
+  .sidebar-footer {
+    padding: 8px 10px; border-top: 1px solid var(--border); flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .user-info {
+    flex: 1; display: flex; align-items: center; gap: 8px;
+    padding: 4px 6px; border-radius: 8px; cursor: pointer;
+    transition: background .15s; min-width: 0;
+  }
+  .user-info:hover { background: var(--surface-hov); }
+  .user-avatar {
+    width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, #6c5ce7, #a366ff);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 12px; font-weight: 600;
+  }
+  .user-name {
+    font-size: 12.5px; color: var(--text); font-weight: 500;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .theme-toggle {
+    width: 28px; height: 28px; border-radius: 6px; border: none;
+    background: transparent; color: var(--text-dim); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s; flex-shrink: 0;
+  }
+  .theme-toggle:hover { background: var(--surface-hov); color: var(--accent); }
+  .theme-toggle svg { width: 15px; height: 15px; }
+  .theme-toggle .icon-moon { display: none; }
+  body.dark .theme-toggle .icon-sun { display: none; }
+  body.dark .theme-toggle .icon-moon { display: block; }
+
+  /* ===== Main ===== */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+
+  .main-header {
+    padding: 10px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0; background: var(--bg-sidebar);
+  }
+  .main-header .status { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-dim); }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; box-shadow: 0 0 6px rgba(46,204,113,0.4); }
+  .status-dot.disconnected { background: var(--red); box-shadow: 0 0 6px rgba(255,59,48,0.4); }
+  .sidebar-toggle {
+    background: none; border: none; color: var(--text-dim); cursor: pointer;
+    width: 28px; height: 28px; border-radius: 6px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s;
+  }
+  .sidebar-toggle:hover { background: var(--surface-hov); color: var(--text); }
+  .sidebar-toggle svg { width: 17px; height: 17px; }
+
+  /* ---- Model selector ---- */
+  .model-select-wrap { position: relative; display: inline-flex; align-items: center; }
+  .model-select {
+    appearance: none; -webkit-appearance: none;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid transparent; border-radius: 6px;
+    padding: 3px 20px 3px 8px; font-size: 11px; font-weight: 500;
+    cursor: pointer; outline: none; transition: all .15s;
+    font-family: var(--font);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6'%3E%3Cpath d='M0 0l4 6 4-6z' fill='%236c5ce7'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 6px center; background-size: 8px;
+  }
+  .model-select:hover { border-color: var(--accent); }
+  .model-select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .model-select option { background: var(--surface); color: var(--text); font-size: 12px; }
+
+  /* ===== Messages ===== */
+  .messages { flex: 1; overflow-y: auto; padding: 20px 0 4px; scroll-behavior: smooth; }
+  .messages::-webkit-scrollbar { width: 5px; }
+  .messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  .messages::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+  .messages-inner { width: 100%; padding: 0 32px 8px; }
+
+  .messages-empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    height: 100%; text-align: center; color: var(--text-muted); gap: 14px;
+    padding-bottom: 40px;
+  }
+  .messages-empty .big-icon { font-size: 42px; opacity: .25; }
+  .messages-empty h2 { font-size: 17px; font-weight: 500; color: var(--text-dim); }
+  .messages-empty p { font-size: 13px; max-width: 320px; line-height: 1.7; }
+
+  /* ---- Message rows ---- */
+  .msg-row { display: flex; margin-bottom: 14px; animation: fadeUp .3s cubic-bezier(.2,.8,.2,1); }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .msg-row.user { justify-content: flex-end; }
+  .msg-row.assistant { justify-content: flex-start; }
+
+  .msg-bubble {
+    max-width: 72%; padding: 10px 15px; border-radius: 16px;
+    font-size: 14px; line-height: 1.65; word-wrap: break-word; position: relative;
+  }
+  .msg-row.user .msg-bubble {
+    background: var(--user-bubble); color: #fff;
+    border-bottom-right-radius: 5px;
+    box-shadow: 0 1px 4px rgba(108,92,231,0.2);
+  }
+  .msg-row.assistant .msg-bubble {
+    background: var(--ai-bubble); color: var(--text);
+    border-bottom-left-radius: 5px;
+  }
+
+  /* ---- Markdown inside bubbles ---- */
+  .msg-bubble p { margin-bottom: 8px; }
+  .msg-bubble p:last-child { margin-bottom: 0; }
+  .msg-bubble strong { font-weight: 650; }
+  .msg-bubble em { font-style: italic; }
+
+  /* Inline code */
+  .msg-bubble code {
+    background: rgba(108,92,231,0.1); color: var(--accent);
+    padding: 2px 6px; border-radius: 5px;
+    font-family: var(--font-mono); font-size: 12.5px; font-weight: 500;
+  }
+  .msg-row.user .msg-bubble code { background: rgba(255,255,255,0.2); color: #fff; }
+
+  /* Code blocks */
+  .msg-bubble pre {
+    background: #1a1b26; border: 1px solid #2a2b3d; border-radius: 10px;
+    padding: 14px 16px; overflow-x: auto; margin: 10px 0; font-size: 12.5px; line-height: 1.6;
+  }
+  .msg-bubble pre code {
+    background: none; padding: 0; border-radius: 0; font-size: 12.5px;
+    color: #a9b1d6; font-weight: 400;
+  }
+
+  /* Blockquote */
+  .msg-bubble blockquote {
+    border-left: 3px solid var(--accent); padding: 4px 14px;
+    color: var(--text-dim); margin: 10px 0;
+    background: rgba(108,92,231,0.04); border-radius: 0 6px 6px 0;
+  }
+  .msg-row.user .msg-bubble blockquote { border-left-color: rgba(255,255,255,0.5); background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.8); }
+
+  /* Links */
+  .msg-bubble a { color: var(--accent); text-decoration: none; border-bottom: 1px solid transparent; transition: border-color .15s; }
+  .msg-bubble a:hover { border-bottom-color: var(--accent); }
+  .msg-row.user .msg-bubble a { color: #cfc8ff; }
+
+  /* Headings */
+  .msg-bubble h1 { font-size: 18px; margin: 14px 0 8px; font-weight: 700; }
+  .msg-bubble h2 { font-size: 16px; margin: 12px 0 6px; font-weight: 650; }
+  .msg-bubble h3 { font-size: 14.5px; margin: 10px 0 5px; font-weight: 600; }
+  .msg-bubble h4 { font-size: 13.5px; margin: 10px 0 5px; font-weight: 600; color: var(--text-dim); }
+  .msg-bubble h1:first-child, .msg-bubble h2:first-child, .msg-bubble h3:first-child { margin-top: 0; }
+
+  /* Images */
+  .msg-bubble img { max-width: 100%; border-radius: 8px; margin: 6px 0; }
+
+  /* Tables */
+  .msg-bubble .table-wrap { overflow-x: auto; margin: 10px 0; border-radius: 8px; border: 1px solid #d4d4dc; }
+  .msg-bubble table {
+    border-collapse: collapse; width: 100%; font-size: 12.5px; line-height: 1.5;
+  }
+  .msg-bubble thead { background: #ebebf0; }
+  .msg-bubble th {
+    padding: 8px 12px; text-align: left; font-weight: 650;
+    border-bottom: 2px solid #d4d4dc; white-space: nowrap;
+  }
+  .msg-bubble td {
+    padding: 7px 12px; border-bottom: 1px solid #e0e0e6;
+  }
+  .msg-bubble tr:last-child td { border-bottom: none; }
+  .msg-bubble tbody tr:nth-child(even) { background: rgba(0,0,0,0.02); }
+  .msg-bubble tbody tr:hover { background: rgba(108,92,231,0.05); }
+
+  /* User bubble table overrides */
+  .msg-row.user .msg-bubble .table-wrap { border-color: rgba(255,255,255,0.25); }
+  .msg-row.user .msg-bubble thead { background: rgba(255,255,255,0.12); }
+  .msg-row.user .msg-bubble th { border-bottom-color: rgba(255,255,255,0.25); color: #fff; }
+  .msg-row.user .msg-bubble td { border-bottom-color: rgba(255,255,255,0.12); color: rgba(255,255,255,0.95); }
+  .msg-row.user .msg-bubble tbody tr:nth-child(even) { background: rgba(255,255,255,0.06); }
+  .msg-row.user .msg-bubble tbody tr:hover { background: rgba(255,255,255,0.1); }
+
+  /* HR */
+  .msg-bubble hr { border: none; border-top: 1px solid #d4d4dc; margin: 14px 0; }
+  .msg-row.user .msg-bubble hr { border-top-color: rgba(255,255,255,0.2); }
+
+  /* Lists */
+  .msg-bubble ul, .msg-bubble ol { padding-left: 20px; margin-bottom: 8px; }
+  .msg-bubble li { margin-bottom: 4px; }
+  .msg-bubble ul li::marker { color: var(--accent); }
+  .msg-row.user .msg-bubble ul li::marker { color: rgba(255,255,255,0.7); }
+  .msg-bubble li > ul, .msg-bubble li > ol { margin: 4px 0 0; }
+
+  /* Task lists (GFM) */
+  .msg-bubble input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent); }
+
+  /* ---- Tool badge ---- */
+  .tool-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 99px;
+    padding: 3px 10px; font-size: 11px; color: var(--text-dim);
+    margin: 4px 0; animation: fadeUp .2s ease;
+  }
+  .tool-badge .spinner {
+    width: 10px; height: 10px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%; animation: spin .6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .tool-badge.done { border-color: rgba(46,204,113,.3); color: var(--green); animation: fadeOut 0.6s ease 0.8s forwards; }
+  .tool-badge.done .spinner { display: none; }
+  .tool-badge.done::before { content: "\2713 "; }
+  @keyframes fadeOut { to { opacity: 0; transform: translateY(-6px); pointer-events: none; } }
+
+  /* ---- Streaming cursor ---- */
+  .cursor {
+    display: inline-block; width: 7px; height: 15px;
+    background: var(--accent); margin-left: 1px; border-radius: 1px;
+    animation: blink .7s step-end infinite; vertical-align: text-bottom;
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+  /* ---- Typing indicator ---- */
+  .typing-dots { display: flex; gap: 4px; padding: 4px 2px; }
+  .typing-dots span {
+    width: 7px; height: 7px; background: var(--text-muted); border-radius: 50%;
+    animation: bounce 1.2s infinite ease-in-out;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: .15s; }
+  .typing-dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .4; } 30% { transform: translateY(-5px); opacity: 1; } }
+
+  /* ===== Input ===== */
+  .input-area { flex-shrink: 0; padding: 8px 24px 16px; background: var(--bg); }
+  .input-inner { width: 100%; padding: 0 32px; }
+
+  .input-wrap {
+    display: flex; flex-direction: column; gap: 6px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 12px 14px;
+    transition: border-color .2s, box-shadow .2s;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.03);
+  }
+  .input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .input-wrap textarea {
+    background: none; border: none; outline: none; resize: none;
+    color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5;
+    min-height: 22px; max-height: 140px; padding: 4px 0; width: 100%;
+  }
+  .input-wrap textarea::placeholder { color: var(--text-muted); }
+
+  /* ---- Input bottom bar ---- */
+  .input-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .input-actions-left { display: flex; align-items: center; gap: 6px; }
+  .input-actions { display: flex; align-items: center; gap: 6px; }
+
+  .model-mini {
+    appearance: none; -webkit-appearance: none;
+    background: transparent; border: 1px solid var(--border);
+    border-radius: 16px; padding: 4px 22px 4px 10px; font-size: 12px;
+    color: var(--text-dim); cursor: pointer; outline: none;
+    font-family: var(--font);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6'%3E%3Cpath d='M0 0l4 6 4-6z' fill='%239a9aa3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 7px center; background-size: 7px;
+  }
+  .model-mini:hover { border-color: var(--text-dim); color: var(--text); }
+  .model-mini option { background: var(--surface); color: var(--text); }
+
+  .attach-btn {
+    width: 28px; height: 28px; border-radius: 50%; border: none;
+    background: transparent; color: var(--text-dim); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s;
+  }
+  .attach-btn:hover { background: var(--surface-hov); color: var(--text); }
+  .attach-btn svg { width: 15px; height: 15px; }
+
+  .send-btn {
+    width: 32px; height: 32px; border-radius: 50%; border: none;
+    background: var(--accent); color: #fff; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s; flex-shrink: 0; opacity: .4;
+  }
+  .send-btn svg { width: 15px; height: 15px; }
+  .send-btn.active { opacity: 1; }
+  .send-btn.active:hover { background: var(--accent-hover); transform: scale(1.08); }
+  .send-btn:disabled { opacity: .3; cursor: not-allowed; transform: none; }
+  .send-btn.hidden { display: none; }
+
+  .stop-btn {
+    width: 32px; height: 32px; border-radius: 50%; border: none;
+    background: var(--red); color: #fff; cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+    flex-shrink: 0; transition: all .15s;
+    box-shadow: 0 0 0 0 rgba(255,59,48,0.3);
+  }
+  .stop-btn.visible { display: flex; }
+  .stop-btn:hover { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(255,59,48,0.15); }
+  .stop-btn svg { width: 14px; height: 14px; }
+
+  /* ---- New chat button (sidebar) ---- */
+  .new-chat-sidebar {
+    width: 100%; padding: 9px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); font-size: 13px; cursor: pointer;
+    transition: all .15s; display: flex; align-items: center; gap: 8px;
+    margin-bottom: 8px; font-family: var(--font); font-weight: 500;
+  }
+  .new-chat-sidebar:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .new-chat-sidebar svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+  .input-hint {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-top: 6px; padding: 0 6px; font-size: 10.5px; color: var(--text-muted);
+  }
+
+  /* ===== Mobile ===== */
+  @media (max-width: 768px) {
+    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 100; transform: translateX(-100%); width: var(--sidebar-w); }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar.collapsed { width: var(--sidebar-w); min-width: 0; }
+    .messages-inner { padding: 0 16px 8px; }
+    .input-area { padding: 8px 12px 14px; }
+    .input-inner { padding: 0 16px; }
+    .msg-bubble { max-width: 85%; }
+  }
+</style>
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
+
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;color:#fff">
+          <rect x="3" y="8" width="18" height="12" rx="3"></rect>
+          <circle cx="9" cy="14" r="1.5" fill="currentColor" stroke="none"></circle>
+          <circle cx="15" cy="14" r="1.5" fill="currentColor" stroke="none"></circle>
+          <path d="M12 4v4"></path>
+          <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"></circle>
+          <path d="M3 14H1"></path>
+          <path d="M23 14h-2"></path>
+        </svg>
+      </div>
+      <div>
+        <h1>Deep Agents</h1>
+      </div>
+    </div>
+    <div style="padding:8px 10px 0">
+      <button class="new-chat-sidebar" onclick="newConversation()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        新对话
+      </button>
+    </div>
+    <div class="sidebar-body" id="convList">
+      <div style="padding:16px 0;text-align:center;font-size:12px;color:var(--text-muted)">暂无对话记录</div>
+    </div>
+    <div class="sidebar-footer">
+      <div class="user-info" title="用户">
+        <div class="user-avatar">S</div>
+        <span class="user-name">Song</span>
+      </div>
+      <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="切换主题">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="5"></circle>
+          <line x1="12" y1="1" x2="12" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="23"></line>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+          <line x1="1" y1="12" x2="3" y2="12"></line>
+          <line x1="21" y1="12" x2="23" y2="12"></line>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-header">
+      <div style="display:flex;align-items:center;gap:10px">
+        <button class="sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()" title="收起侧边栏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <line x1="9" y1="4" x2="9" y2="20"></line>
+          </svg>
+        </button>
+        <div class="status">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">服务已就绪</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="messages" id="messages">
+      <div class="messages-empty" id="emptyState">
+        <div class="big-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px">
+            <rect x="3" y="8" width="18" height="12" rx="3"></rect>
+            <circle cx="9" cy="14" r="1.5" fill="currentColor" stroke="none"></circle>
+            <circle cx="15" cy="14" r="1.5" fill="currentColor" stroke="none"></circle>
+            <path d="M12 4v4"></path>
+            <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"></circle>
+            <path d="M3 14H1"></path>
+            <path d="M23 14h-2"></path>
+          </svg>
+        </div>
+        <h2>有什么我可以帮你的？</h2>
+        <p>我是运行在 DeepSeek 上的 AI 助手，可以帮你编程、写作、分析各种问题。</p>
+      </div>
+      <div class="messages-inner" id="messagesInner"></div>
+    </div>
+
+    <div class="input-area">
+      <div class="input-inner">
+        <div class="input-wrap">
+          <textarea id="input" rows="1" placeholder="给 DeepSeek 发送消息"
+            oninput="autoResize(this);updateSendBtn()"
+            onkeydown="handleKeydown(event)"></textarea>
+          <div class="input-bottom">
+            <div class="input-actions-left">
+              <button class="attach-btn" title="附件">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                </svg>
+              </button>
+              <select class="model-mini" id="modelSelect" onchange="onModelChange(this.value)" title="切换模型">
+                <option value="deepseek-v4-flash">DeepSeek V4 Flash</option>
+                <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+              </select>
+            </div>
+            <div class="input-actions">
+              <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="19" x2="12" y2="5"></line>
+                  <polyline points="5 12 12 5 19 12"></polyline>
+                </svg>
+              </button>
+              <button class="stop-btn" id="stopBtn" onclick="stopStreaming()" title="停止生成">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="input-hint">
+          <span>Enter 发送 · Shift+Enter 换行</span>
+          <span id="tokenInfo"></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const state = {
+  sessionId: null,
+  conversations: [],
+  currentId: null,
+  isStreaming: false,
+  abortController: null,
+  currentModel: 'deepseek-v4-flash',
+  pendingAsk: null,
+};
+
+// ===== Markdown =====
+function renderMarkdown(text) {
+  if (!text) return '';
+  try {
+    const html = marked.parse(text, {
+      breaks: true,
+      gfm: true,
+    });
+    // Wrap tables in scroll container
+    return html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
+  } catch(e) {
+    return `<p>${escapeHtml(text)}</p>`;
+  }
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// ===== DOM =====
+const $ = id => document.getElementById(id);
+const msgEl = $('messages');
+const msgInner = $('messagesInner');
+const inputEl = $('input');
+const sendBtn = $('sendBtn');
+const stopBtn = $('stopBtn');
+const convList = $('convList');
+const statusDot = $('statusDot');
+const statusText = $('statusText');
+const emptyState = $('emptyState');
+const modelSelect = $('modelSelect');
+
+function onModelChange(val) {
+  state.currentModel = val;
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+}
+
+function updateSendBtn() {
+  if (state.isStreaming) {
+    sendBtn.classList.add('hidden');
+    stopBtn.classList.add('visible');
+    return;
+  }
+  sendBtn.classList.remove('hidden');
+  sendBtn.disabled = !inputEl.value.trim();
+  sendBtn.classList.toggle('active', !!inputEl.value.trim());
+  stopBtn.classList.remove('visible');
+}
+
+function stopStreaming() {
+  if (state.abortController) {
+    state.abortController.abort();
+    state.abortController = null;
+  }
+  state.isStreaming = false;
+
+  // 最终化当前流式消息
+  const streamingMsg = msgInner.querySelector('.msg-row.streaming');
+  if (streamingMsg) {
+    streamingMsg.classList.remove('streaming');
+    const cursor = streamingMsg.querySelector('.cursor');
+    if (cursor) cursor.remove();
+    const typing = streamingMsg.querySelector('.typing-dots');
+    if (typing) typing.remove();
+  }
+
+  updateSendBtn();
+  inputEl.focus();
+}
+
+function toggleSidebar() {
+  const sidebar = $('sidebar');
+  const toggle = $('sidebarToggle');
+  const isMobile = window.innerWidth <= 768;
+
+  if (isMobile) {
+    sidebar.classList.toggle('open');
+  } else {
+    const collapsed = sidebar.classList.toggle('collapsed');
+    toggle.title = collapsed ? '展开侧边栏' : '收起侧边栏';
+    // 切换图标方向
+    toggle.querySelector('svg').innerHTML = collapsed
+      ? '<rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="15" y1="4" x2="15" y2="20"></line>'
+      : '<rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="9" y1="4" x2="9" y2="20"></line>';
+  }
+}
+
+// ===== Theme =====
+function toggleTheme() {
+  const isDark = document.body.classList.toggle('dark');
+  try { localStorage.setItem('deepagents_theme', isDark ? 'dark' : 'light'); } catch(e) {}
+}
+
+function loadTheme() {
+  try {
+    if (localStorage.getItem('deepagents_theme') === 'dark') {
+      document.body.classList.add('dark');
+    }
+  } catch(e) {}
+}
+
+// ===== Conversations =====
+function loadConversations() {
+  try {
+    const data = localStorage.getItem('deepagents_convs');
+    if (data) state.conversations = JSON.parse(data);
+  } catch(e) {}
+  renderConvList();
+}
+
+function saveConversations() {
+  try { localStorage.setItem('deepagents_convs', JSON.stringify(state.conversations)); } catch(e) {}
+}
+
+function renderConvList() {
+  if (state.conversations.length === 0) {
+    convList.innerHTML = '<div style="padding:16px 0;text-align:center;font-size:12px;color:var(--text-muted)">暂无对话记录</div>';
+    return;
+  }
+  convList.innerHTML = state.conversations.map(c => `
+    <div class="conv-item ${c.id === state.currentId ? 'active' : ''}" onclick="switchConversation('${c.id}')">
+      <span class="label">${escapeHtml(c.title || '新对话')}</span>
+      <button class="del-btn" onclick="event.stopPropagation();deleteConversation('${c.id}')">✕</button>
+    </div>`).join('');
+}
+
+function addConversation(id, title) {
+  state.conversations.unshift({ id, title: title || '新对话', messages: [] });
+  state.currentId = id;
+  saveConversations();
+  renderConvList();
+}
+
+function deleteConversation(id) {
+  state.conversations = state.conversations.filter(c => c.id !== id);
+  if (state.currentId === id) {
+    state.currentId = state.conversations[0]?.id || null;
+    if (state.currentId) loadMessages(state.currentId); else clearMessages();
+  }
+  saveConversations();
+  renderConvList();
+}
+
+function switchConversation(id) {
+  if (state.isStreaming) return;
+  state.currentId = id;
+  renderConvList();
+  loadMessages(id);
+}
+
+function saveMessage(id, role, content) {
+  const conv = state.conversations.find(c => c.id === id);
+  if (!conv) return;
+  conv.messages.push({ role, content });
+  if (conv.messages.length === 2 && conv.messages[0].role === 'user') {
+    conv.title = conv.messages[0].content.slice(0, 28) + (conv.messages[0].content.length > 28 ? '...' : '');
+  }
+  saveConversations();
+  renderConvList();
+}
+
+function loadMessages(id) {
+  const conv = state.conversations.find(c => c.id === id);
+  if (!conv) return clearMessages();
+  msgInner.innerHTML = '';
+  if (conv.messages.length === 0) { emptyState.style.display = 'flex'; return; }
+  emptyState.style.display = 'none';
+  conv.messages.forEach(m => appendMessage(m.role, m.content, false));
+  scrollToBottom();
+}
+
+function clearMessages() {
+  msgInner.innerHTML = '';
+  emptyState.style.display = 'flex';
+}
+
+// ===== Append message =====
+function appendMessage(role, content, isStreaming = false) {
+  emptyState.style.display = 'none';
+
+  // Update existing streaming bubble
+  const existing = msgInner.querySelector('.msg-row.streaming');
+  if (existing && isStreaming) {
+    const bubble = existing.querySelector('.msg-bubble');
+    if (content) {
+      bubble.innerHTML = renderMarkdown(content) + '<span class="cursor"></span>';
+    } else {
+      bubble.innerHTML = '<div class="typing-dots"><span></span><span></span><span></span></div>';
+    }
+    scrollToBottom();
+    return;
+  }
+
+  // Finalize previous streaming bubble
+  if (!isStreaming) {
+    const prev = msgInner.querySelector('.msg-row.streaming');
+    if (prev) {
+      prev.classList.remove('streaming');
+      const cursor = prev.querySelector('.cursor');
+      if (cursor) cursor.remove();
+      const typing = prev.querySelector('.typing-dots');
+      if (typing) typing.remove();
+    }
+  }
+
+  const isUser = role === 'user';
+  const div = document.createElement('div');
+  div.className = `msg-row ${isUser ? 'user' : 'assistant'}${isStreaming ? ' streaming' : ''}`;
+
+  const contentHtml = isStreaming
+    ? (content ? renderMarkdown(content) + '<span class="cursor"></span>' : '<div class="typing-dots"><span></span><span></span><span></span></div>')
+    : renderMarkdown(content);
+
+  div.innerHTML = `<div class="msg-bubble">${contentHtml}</div>`;
+  msgInner.appendChild(div);
+  scrollToBottom();
+  return div;
+}
+
+function scrollToBottom() {
+  requestAnimationFrame(() => { msgEl.scrollTop = msgEl.scrollHeight; });
+}
+
+// ===== Tool call =====
+function showAskBubble(question) {
+  // 显示 Agent 提问气泡
+  const div = document.createElement('div');
+  div.className = 'msg-row assistant ask-pending';
+  div.innerHTML = `
+    <div class="msg-bubble" style="border-left:3px solid var(--accent);">
+      <div class="sender" style="color:var(--accent);font-weight:600">🤔 Agent 在问</div>
+      <div class="content">${escapeHtml(question)}</div>
+    </div>`;
+  msgInner.appendChild(div);
+  scrollToBottom();
+}
+
+function showToolCall(name) {
+  // 移除所有之前未完成的工具标签
+  msgInner.querySelectorAll('.tool-badge').forEach(el => el.remove());
+
+  const div = document.createElement('div');
+  div.className = 'tool-badge';
+  div.id = 'tool-' + Date.now();
+  div.innerHTML = `<span class="spinner"></span> 使用工具: ${escapeHtml(name)}`;
+  msgInner.appendChild(div);
+  scrollToBottom();
+
+  // 安全网：30 秒后如果还没被标记为 done，强制完成
+  div._safetyTimer = setTimeout(() => {
+    if (div.parentNode && !div.classList.contains('done')) {
+      completeToolCall(div);
+    }
+  }, 30000);
+
+  return div;
+}
+
+function completeToolCall(el) {
+  if (el) {
+    if (el._safetyTimer) clearTimeout(el._safetyTimer);
+    el.classList.add('done');
+    el.innerHTML = el.innerHTML.replace(/<span class="spinner"><\/span> /, '');
+    // 0.8s 后开始淡出，1.5s 后彻底移除
+    setTimeout(() => {
+      if (el && el.parentNode) el.remove();
+    }, 1500);
+  }
+}
+
+// ===== Send / Receive =====
+async function newConversation() {
+  if (state.isStreaming) stopStreaming();
+  try {
+    const resp = await fetch('/api/session/new', { method: 'POST' });
+    const data = await resp.json();
+    state.sessionId = data.session_id;
+    addConversation(data.session_id, '新对话');
+    clearMessages();
+    inputEl.value = '';
+    updateSendBtn();
+    inputEl.focus();
+  } catch(e) {
+    const id = 'local-' + Date.now();
+    state.sessionId = id;
+    addConversation(id, '新对话');
+    clearMessages();
+    inputEl.value = '';
+    updateSendBtn();
+  }
+}
+
+async function sendMessage() {
+  const text = inputEl.value.trim();
+  if (!text || state.isStreaming) return;
+
+  if (!state.sessionId) {
+    await newConversation();
+    if (!state.sessionId) return;
+  }
+
+  if (!state.conversations.find(c => c.id === state.currentId)) {
+    addConversation(state.sessionId, '新对话');
+  }
+
+  inputEl.value = '';
+  updateSendBtn();
+  autoResize(inputEl);
+
+  appendMessage('user', text);
+  saveMessage(state.currentId, 'user', text);
+
+  state.isStreaming = true;
+  updateSendBtn();
+
+  let assistantContent = '';
+  appendMessage('assistant', '', true); // typing indicator
+
+  const abortController = new AbortController();
+  state.abortController = abortController;
+
+  try {
+    const resp = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, session_id: state.sessionId, model: state.currentModel }),
+      signal: abortController.signal,
+    });
+
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let currentToolEl = null;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const jsonStr = line.slice(6).trim();
+        if (!jsonStr) continue;
+
+        try {
+          const data = JSON.parse(jsonStr);
+          switch (data.type) {
+            case 'session':
+              state.sessionId = data.session_id;
+              break;
+            case 'token':
+              assistantContent += data.content;
+              appendMessage('assistant', assistantContent, true);
+              break;
+            case 'tool_start':
+              currentToolEl = showToolCall(data.name);
+              break;
+            case 'tool_end':
+              completeToolCall(currentToolEl);
+              currentToolEl = null;
+              break;
+            case 'done':
+              const streamingMsg = msgInner.querySelector('.msg-row.streaming');
+              if (streamingMsg) {
+                streamingMsg.classList.remove('streaming');
+                const cursor = streamingMsg.querySelector('.cursor');
+                if (cursor) cursor.remove();
+                const typing = streamingMsg.querySelector('.typing-dots');
+                if (typing) typing.remove();
+              }
+              if (assistantContent) saveMessage(state.currentId, 'assistant', assistantContent);
+              break;
+            case 'ask':
+              // Agent 通过 ask_user 提问，显示问题
+              state.pendingAsk = { question: data.question, session_id: data.session_id };
+              showAskBubble(data.question);
+              break;
+            case 'error':
+              console.error('Server error:', data.message);
+              const errorBubble = msgInner.querySelector('.msg-row.streaming .msg-bubble');
+              if (errorBubble) {
+                const cursor = errorBubble.querySelector('.cursor');
+                if (cursor) cursor.remove();
+                errorBubble.innerHTML += `<br><span style="color:var(--red);font-size:12px">⚠ 出错了: ${escapeHtml(data.message)}</span>`;
+              }
+              break;
+          }
+        } catch(e) {}
+      }
+    }
+  } catch(e) {
+    if (e.name !== 'AbortError') {
+      console.error('Fetch error:', e);
+      const streamingMsg = msgInner.querySelector('.msg-row.streaming');
+      if (streamingMsg) {
+        streamingMsg.classList.remove('streaming');
+        const bubble = streamingMsg.querySelector('.msg-bubble');
+        const cursor = streamingMsg.querySelector('.cursor');
+        if (cursor) cursor.remove();
+        if (bubble && !bubble.textContent.trim()) {
+          bubble.innerHTML = '<span style="color:var(--red);font-size:13px">⚠ 请求出错了，请检查服务是否正常运行</span>';
+        } else if (bubble) {
+          bubble.innerHTML += '<br><span style="color:var(--red);font-size:13px">⚠ 请求出错了</span>';
+        }
+      }
+    }
+  } finally {
+    state.isStreaming = false;
+    state.abortController = null;
+    updateSendBtn();
+    inputEl.focus();
+  }
+}
+
+function handleKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !state.isStreaming) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+// ===== Health =====
+async function checkHealth() {
+  try {
+    const resp = await fetch('/api/health');
+    if (resp.ok) {
+      const data = await resp.json();
+      statusDot.className = 'status-dot';
+      statusText.textContent = '服务已就绪';
+      // 同步模型选择器
+      if (data.models && data.models.length > 0) {
+        modelSelect.innerHTML = data.models.map(m =>
+          `<option value="${m}" ${m === state.currentModel ? 'selected' : ''}>${m === 'deepseek-v4-flash' ? 'DeepSeek V4 Flash' : 'DeepSeek V4 Pro'}</option>`
+        ).join('');
+      }
+    } else {
+      statusDot.className = 'status-dot disconnected';
+      statusText.textContent = '服务异常';
+    }
+  } catch(e) {
+    statusDot.className = 'status-dot disconnected';
+    statusText.textContent = '无法连接';
+  }
+}
+
+// ===== Init =====
+loadTheme();
+checkHealth();
+setInterval(checkHealth, 15000);
+loadConversations();
+inputEl.focus();
+</script>
+</body>
+</html>
